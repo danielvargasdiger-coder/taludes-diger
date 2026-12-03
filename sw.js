@@ -11,7 +11,7 @@
  * service worker borra solo las cachés de SU prefijo.
  */
 const PREFIJO = 'taludes';        // en el gemelo de pruebas: 'pruebas'
-const VERSION = PREFIJO + '-v84';
+const VERSION = PREFIJO + '-v85';
 
 /**
  * Caché del mapa: Leaflet y los cuadritos del mapa ya vistos.
@@ -65,9 +65,10 @@ const esCuadritoDeMapa = (url) => url.hostname.indexOf('tile.openstreetmap.org')
 const esLeaflet = (url) => LEAFLET.indexOf(url.href) !== -1;
 
 self.addEventListener('install', (ev) => {
-  // Se descarga la versión nueva pero NO se activa todavía: se queda
-  // esperando a que el geólogo acepte el aviso. Así nunca se le cambia
-  // la app debajo de los pies mientras está llenando una ficha.
+  // Desde la v85 (02/12/2026, pedido de Daniel) la versión nueva se activa SOLA apenas
+  // termina de descargarse: nadie se queda con la vieja. La app guarda el borrador
+  // abierto antes de recargarse (ver 'controllerchange' en app.js), y el borrador ya se
+  // guarda solo 1,2 s después de cada cambio, así que lo escrito no se pierde.
   //
   // cache:'reload' es imprescindible: GitHub Pages manda los archivos con
   // Cache-Control max-age=600, así que sin esto el navegador entregaría
@@ -78,6 +79,7 @@ self.addEventListener('install', (ev) => {
     caches.open(VERSION)
       .then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' }))))
       .then(guardarLeaflet)
+      .then(() => self.skipWaiting())
   );
 });
 

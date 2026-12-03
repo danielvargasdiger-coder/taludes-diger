@@ -1220,7 +1220,7 @@ async function iniciar() {
   await recuperarBorradores();
   pintarCompartir();     // deja el QR y los botones listos desde el arranque
 
-  if (APP.perfil) entrarApp();
+  if (APP.perfil) { entrarApp(); mostrarNovedades(); }
   else $('#vista-ingreso').hidden = false;
 
   registrarSW();
@@ -5346,11 +5346,13 @@ function formatearValor(campo, v) {
 function registrarSW() {
   if (!('serviceWorker' in navigator)) return;
 
-  // Al tomar el control la versión nueva, la pantalla se refresca una sola vez.
+  // Al tomar el control la versión nueva (se activa sola desde la v85), la pantalla se
+  // refresca una sola vez. Antes se guarda la ficha abierta para no perder lo escrito.
   let recargando = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
     if (recargando) return;
     recargando = true;
+    try { if (APP.perfil && !$('#vista-ficha').hidden) await guardarBorrador(true); } catch (e) { /* se recarga igual */ }
     location.reload();
   });
 
@@ -5429,6 +5431,44 @@ function avisarVersionNueva(worker) {
     APP.actualizando = true;
     worker.postMessage('SALTAR_ESPERA');
   };
+}
+
+// ---------------------------------------------------------------- NOVEDADES
+/**
+ * Ventana con lo nuevo de la versión, UNA sola vez por celular (se cierra con la X o
+ * "Entendido"). Solo a quien ya usaba la app: quien entra por primera vez no tiene con
+ * qué comparar. Para la próxima versión: cambiar NOVEDADES_VERSION y la lista.
+ */
+const NOVEDADES_VERSION = '2.0';
+const CLAVE_NOVEDADES = 'taludes_novedades_vistas';
+
+function mostrarNovedades() {
+  if (localStorage.getItem(CLAVE_NOVEDADES) === NOVEDADES_VERSION || $('#novedades')) return;
+  const capa = document.createElement('div');
+  capa.id = 'novedades';
+  capa.className = 'novedades';
+  capa.innerHTML =
+    '<div class="novedades-caja" role="dialog" aria-modal="true" aria-labelledby="novedades-titulo">' +
+      '<button type="button" class="novedades-x" aria-label="Cerrar">&times;</button>' +
+      '<h2 id="novedades-titulo">Aplicación de Taludes — versión 2.0</h2>' +
+      '<p>La app se actualizó. Esto es lo nuevo:</p>' +
+      '<ul>' +
+        '<li><b>Ficha nueva, paso a paso.</b> Las preguntas cambian según lo que encuentre: movimiento en masa, ' +
+          'inestabilidad sin movimiento o sin inestabilidad.</li>' +
+        '<li><b>Ubicación automática.</b> El GPS se toma solo y «Marcar en el mapa» abre donde usted está.</li>' +
+        '<li><b>Menos escritura.</b> Municipio, zona y barrio o vereda se llenan según la ubicación.</li>' +
+        '<li><b>Prioridad sugerida.</b> La app la calcula; usted la confirma o la cambia explicando por qué.</li>' +
+        (/CARDER/i.test((APP.perfil && APP.perfil.entidad) || '')
+          ? '<li><b>Acta de visita.</b> Después de las fotos puede adjuntar una foto del acta (opcional).</li>' : '') +
+        '<li>Las visitas que ya había hecho siguen igual.</li>' +
+      '</ul>' +
+      '<button type="button" class="btn-principal novedades-ok">Entendido</button>' +
+    '</div>';
+  const cerrar = () => { localStorage.setItem(CLAVE_NOVEDADES, NOVEDADES_VERSION); capa.remove(); };
+  capa.querySelector('.novedades-x').onclick = cerrar;
+  capa.querySelector('.novedades-ok').onclick = cerrar;
+  capa.onclick = (e) => { if (e.target === capa) cerrar(); };
+  document.body.appendChild(capa);
 }
 
 // ---------------------------------------------------------------- ARRANQUE
