@@ -2049,4 +2049,9 @@ body.con-aviso .vista.pantalla-completa { top: var(--alto-aviso, 52px); }
 .novedades-x { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; border: 0; background: none; font-size: 1.8rem; line-height: 1; color: var(--texto-suave); cursor: pointer; border-radius: 50%; }
 .novedades-x:hover, .novedades-x:focus-visible { background: var(--fondo); }
 .novedades-ok { width: 100%; }
+/* El mismo crédito del menú (franja de colores, nombre en azul, Geólogo en verde), en pequeño */
+.novedades-caja .credito { margin: 4px auto 0; padding-top: 6px; max-width: 200px; border-top-width: 2px; }
+.novedades-caja .credito span { font-size: .6rem; }
+.novedades-caja .credito b { font-size: .82rem; }
+.novedades-caja .credito em { font-size: .68rem; }
 .novedades-nunca { display: block; width: 100%; margin-top: 8px; min-height: 44px; border: 0; background: none; color: var(--texto-suave); font: inherit; font-size: .92rem; text-decoration: underline; cursor: pointer; }

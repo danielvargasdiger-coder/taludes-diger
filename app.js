@@ -5468,6 +5468,7 @@ function mostrarNovedades() {
       '</ul>' +
       '<button type="button" class="btn-principal novedades-ok">Entendido</button>' +
       '<button type="button" class="novedades-nunca">No volver a mostrar</button>' +
+      '<p class="credito"><span>Desarrollado por</span><b>Daniel Vargas</b><em>Geólogo</em></p>' +
     '</div>';
   const cerrar = () => capa.remove();
   capa.querySelector('.novedades-x').onclick = cerrar;
