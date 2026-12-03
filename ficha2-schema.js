@@ -211,7 +211,9 @@
           { id: 'valoracion', etiqueta: 'Calificación del sistema', tipo: 'calculado' },
           { id: 'prioridad', etiqueta: 'Prioridad final', tipo: 'prioridad', requerido: true,
             opciones: ['BAJA', 'MEDIA', 'ALTA', 'CRÍTICA'],
-            descripciones: { 'BAJA': 'Seguimiento rutinario', 'MEDIA': 'Seguimiento y mitigación programada', 'ALTA': 'Atención a corto plazo', 'CRÍTICA': 'Medidas inmediatas (72 horas o menos)' },
+            // Sin descripción a propósito (Daniel, 03/12/2026): textos como "72 horas o menos" comprometen a la Alcaldía
+            // con plazos que no siempre puede cumplir. Solo BAJA, MEDIA, ALTA, CRÍTICA.
+            destacado: true,
             justificacion: { motivos: ['Información de la comunidad', 'Obra que reduce la amenaza', 'Evidencia no contemplada', 'Lluvias recientes o pronosticadas', 'Población vulnerable', 'Otra'], minimo: 30 } }
         ] },
 
