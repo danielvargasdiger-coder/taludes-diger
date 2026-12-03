@@ -2049,3 +2049,4 @@ body.con-aviso .vista.pantalla-completa { top: var(--alto-aviso, 52px); }
 .novedades-x { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; border: 0; background: none; font-size: 1.8rem; line-height: 1; color: var(--texto-suave); cursor: pointer; border-radius: 50%; }
 .novedades-x:hover, .novedades-x:focus-visible { background: var(--fondo); }
 .novedades-ok { width: 100%; }
+.novedades-nunca { display: block; width: 100%; margin-top: 8px; min-height: 44px; border: 0; background: none; color: var(--texto-suave); font: inherit; font-size: .92rem; text-decoration: underline; cursor: pointer; }

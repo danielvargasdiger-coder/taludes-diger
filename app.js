@@ -5435,12 +5435,16 @@ function avisarVersionNueva(worker) {
 
 // ---------------------------------------------------------------- NOVEDADES
 /**
- * Ventana con lo nuevo de la versión, UNA sola vez por celular (se cierra con la X o
- * "Entendido"). Solo a quien ya usaba la app: quien entra por primera vez no tiene con
- * qué comparar. Para la próxima versión: cambiar NOVEDADES_VERSION y la lista.
+ * Ventana con lo nuevo de la versión. Sale CADA VEZ que se abre la app hasta que la persona
+ * toque "No volver a mostrar" (la X y "Entendido" solo la cierran por esta vez). Pedido de
+ * Daniel, 02/12/2026. Solo a quien ya usaba la app: quien entra por primera vez no tiene con
+ * qué comparar.
+ *
+ * EN CADA ACTUALIZACIÓN CON CAMBIOS VISIBLES: cambiar NOVEDADES_VERSION y la lista de abajo.
+ * Al cambiar el número la ventana vuelve a salir a todos, aunque hayan marcado "No volver a mostrar".
  */
 const NOVEDADES_VERSION = '2.0';
-const CLAVE_NOVEDADES = 'taludes_novedades_vistas';
+const CLAVE_NOVEDADES = 'taludes_novedades_no_mostrar';
 
 function mostrarNovedades() {
   if (localStorage.getItem(CLAVE_NOVEDADES) === NOVEDADES_VERSION || $('#novedades')) return;
@@ -5463,10 +5467,12 @@ function mostrarNovedades() {
         '<li>Las visitas que ya había hecho siguen igual.</li>' +
       '</ul>' +
       '<button type="button" class="btn-principal novedades-ok">Entendido</button>' +
+      '<button type="button" class="novedades-nunca">No volver a mostrar</button>' +
     '</div>';
-  const cerrar = () => { localStorage.setItem(CLAVE_NOVEDADES, NOVEDADES_VERSION); capa.remove(); };
+  const cerrar = () => capa.remove();
   capa.querySelector('.novedades-x').onclick = cerrar;
   capa.querySelector('.novedades-ok').onclick = cerrar;
+  capa.querySelector('.novedades-nunca').onclick = () => { localStorage.setItem(CLAVE_NOVEDADES, NOVEDADES_VERSION); cerrar(); };
   capa.onclick = (e) => { if (e.target === capa) cerrar(); };
   document.body.appendChild(capa);
 }
