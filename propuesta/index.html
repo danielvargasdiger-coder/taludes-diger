@@ -80,6 +80,14 @@
   .fin textarea { min-height: 90px; }
   .fin .botones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .fin .botones > * { flex: 1 1 120px; width: auto; text-align: center; text-decoration: none; }
+  .gps-estado.aviso { color: #9a3412; background: #fff4d6; border-left: 4px solid #e6a100; padding: 6px 8px; border-radius: 6px; font-weight: 600; }
+  .fotos-btn.deshabilitado { opacity: .45; pointer-events: none; }
+  .campo input[type=text]:disabled, .campo select:disabled { background: #eef2f5; color: var(--texto); opacity: 1; -webkit-text-fill-color: var(--texto); }
+  .campo.bloqueado .opcion input:disabled + span { opacity: .55; }
+  .campo.bloqueado .opcion input:checked:disabled + span { opacity: 1; }
+  .demo-ejemplo { display: block; margin-top: 10px; padding: 8px 10px; background: #fff4d6; border: 1px dashed #e6c46a; border-radius: 8px; font-size: .78rem; font-weight: 600; }
+  .demo-ejemplo select { margin-top: 6px; width: 100%; }
+  .aviso-fuera { margin: 8px 0 0; padding: 8px 10px; background: #fdecea; border-left: 4px solid #b71c1c; border-radius: 6px; color: #7f1d1d; font-size: .82rem; font-weight: 700; }
   @media (prefers-reduced-motion: reduce) { .medidor .barra i, .tarjeta-op > span { transition: none; } }
 </style>
 </head>
@@ -111,7 +119,7 @@
   </div>
 </section>
 
-<script src="ficha2-schema.js?v=20261118d" charset="utf-8"></script>
+<script src="../ficha2-schema.js?v=20261202h" charset="utf-8"></script>
 <script>
 // En un celular con la app instalada en una versión anterior a la v83, el service worker de la app
 // guarda esta demo y la sigue mostrando vieja. Se borra esa copia para que la próxima vez llegue la actual.
@@ -125,6 +133,19 @@ const pad = (n) => String(n).padStart(2, '0');
 const t0 = new Date();
 D.fecha_hora_visita = t0.getFullYear() + '-' + pad(t0.getMonth() + 1) + '-' + pad(t0.getDate()) + 'T' + pad(t0.getHours()) + ':' + pad(t0.getMinutes());
 D.codigo_evaluacion = 'DEMO-2.0';
+// En la app, el responsable 1 sale del perfil con que se inició sesión (nombre, tarjeta profesional, entidad).
+D.responsables = [{ nombre: 'Evaluador con la sesión abierta', tp: 'TP de su perfil', entidad: 'DIGER' }, {}, {}];
+D._auto = {};                       // campos que llenó la ubicación (quedan bloqueados)
+let CAPAS = null;                   // municipios, barrios y veredas de Risaralda (zonas.json)
+// Solo en la demo: puntos para ver desde el computador cómo se llenan municipio, zona y barrio o vereda.
+const EJEMPLOS = [
+  ['Pereira · urbano (El Vergel)', 4.804918, -75.699168], ['Pereira · rural (vereda Tinajas)', 4.758194, -75.711111],
+  ['Dosquebradas · urbano', 4.8395, -75.6705], ['Santa Rosa de Cabal · urbano', 4.8686, -75.6214], ['Santa Rosa de Cabal · rural', 4.845, -75.58],
+  ['La Virginia · urbano', 4.8986, -75.882], ['Marsella · urbano', 4.9365, -75.739], ['Balboa · rural', 4.965653, -75.929693],
+  ['La Celia · urbano', 5.0019, -76.0036], ['Santuario · urbano', 5.0745, -75.9645], ['Apía · rural', 5.12, -75.92],
+  ['Belén de Umbría · rural', 5.205, -75.85], ['Pueblo Rico · urbano', 5.2214, -76.0306], ['Mistrató · urbano', 5.297, -75.883],
+  ['Guática · rural (río Guática)', 5.313001, -75.81438], ['Quinchía · urbano', 5.3397, -75.7303], ['Fuera de Risaralda (Manizales)', 5.0689, -75.5174]
+];
 const SECS = FICHA2.secciones;
 const campos = []; SECS.forEach((s) => s.campos.forEach((c) => campos.push(Object.assign({ sec: s }, c))));
 
@@ -160,7 +181,7 @@ function cumple(cond) {
   return true;
 }
 const visible = (c) => cumple(c.sec.soloSi) && cumple(c.soloSi);
-const pasosVisibles = () => SECS.filter((s) => cumple(s.soloSi) && (s.id === 's1' || s.id === 's2' || D.hay_movimiento));
+const pasosVisibles = () => SECS.filter((s) => cumple(s.soloSi) && (s.id === 's1' || s.id === 's2' || D.hallazgo));
 
 // ---------------------------------------------------------------- dibujar un campo (marcado de la app + tarjetas con dibujo)
 function dibujarCampo(c) {
@@ -220,15 +241,36 @@ function dibujarCampo(c) {
         set(c.id, arr);
       } else set(c.id, inp.value);
       div._pintarDetalles();
-      if (c.tipo === 'ruta') setTimeout(() => ir(pasosVisibles().findIndex((s) => s.id === 's2') + 1), 250);   // elegir la ruta lleva solo al paso siguiente
+      if (c.tipo === 'ruta') {
+        // Si la ruta trae más preguntas en este mismo paso (p. ej. "Sin inestabilidad"), se queda para responderlas;
+        // si no, pasa sola al paso siguiente.
+        const siguiente = campos.find((x) => x.sec === c.sec && x.id !== c.id && visible(x));
+        if (siguiente) setTimeout(() => { const el = form.querySelector('[data-campo="' + siguiente.id + '"]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 150);
+        else setTimeout(() => ir(pasosVisibles().findIndex((s) => s.id === 's2') + 1), 250);
+      }
     }));
   } else if (c.tipo === 'gps') {
     div.innerHTML = etq + '<div class="gps-caja"><button type="button" class="btn-secundario btn-gps">Capturar mi ubicación</button>' +
       '<div class="gps-coords"><label>Latitud (Y)<input type="text" inputmode="decimal" class="gps-y" placeholder="4.8123456"></label>' +
       '<label>Longitud (X)<input type="text" inputmode="decimal" class="gps-x" placeholder="-75.7012345"></label>' +
-      '<label>Altitud (m)<input type="text" inputmode="decimal" class="gps-z" placeholder="1487"></label></div><p class="gps-estado">Sin coordenadas todavía.</p></div>';
-    const lee = () => set(c.id, { y: div.querySelector('.gps-y').value, x: div.querySelector('.gps-x').value, z: div.querySelector('.gps-z').value });
-    div.querySelectorAll('.gps-coords input').forEach((i) => i.addEventListener('input', lee));
+      '<label>Altitud (m)<input type="text" inputmode="decimal" class="gps-z" placeholder="1487"></label></div><p class="gps-estado">Sin coordenadas todavía.</p>' +
+      '<label class="demo-ejemplo">Solo en la demo: probar con un punto de ejemplo<select class="gps-ejemplo"><option value="">Elija un municipio…</option>' +
+      EJEMPLOS.map((e, i) => '<option value="' + i + '">' + esc(e[0]) + '</option>').join('') + '</select></label></div>';
+    const lee = (precision) => set(c.id, { y: div.querySelector('.gps-y').value, x: div.querySelector('.gps-x').value, z: div.querySelector('.gps-z').value,
+      precision: precision === undefined ? null : precision });
+    div.querySelectorAll('.gps-coords input').forEach((i) => {
+      i.addEventListener('input', () => lee());
+      i.addEventListener('change', aplicarUbicacion);    // escrita a mano: se busca el barrio al terminar de escribir
+    });
+    div.querySelector('.gps-ejemplo').addEventListener('change', (ev) => {
+      const e = EJEMPLOS[ev.target.value];
+      if (!e) return;
+      div.querySelector('.gps-y').value = e[1]; div.querySelector('.gps-x').value = e[2]; div.querySelector('.gps-z').value = '';
+      const est = div.querySelector('.gps-estado');
+      est.textContent = 'Punto de ejemplo: ' + e[0] + '.'; est.className = 'gps-estado ok';
+      lee(5);
+      aplicarUbicacion();
+    });
     div.querySelector('.btn-gps').addEventListener('click', () => {
       const est = div.querySelector('.gps-estado');
       if (!navigator.geolocation) { est.textContent = 'Este navegador no da la ubicación: escríbala a mano.'; return; }
@@ -236,7 +278,15 @@ function dibujarCampo(c) {
       navigator.geolocation.getCurrentPosition((p) => {
         div.querySelector('.gps-y').value = p.coords.latitude.toFixed(7); div.querySelector('.gps-x').value = p.coords.longitude.toFixed(7);
         div.querySelector('.gps-z').value = p.coords.altitude ? Math.round(p.coords.altitude) : '';
-        est.textContent = 'Ubicación registrada (precisión ' + Math.round(p.coords.accuracy) + ' m).'; est.className = 'gps-estado ok'; lee();
+        const prec = Math.round(p.coords.accuracy);
+        if (prec > LIMITE_GPS) {
+          // ±cientos o miles de metros = el teléfono ubicó por la red celular, no por GPS: la coordenada no sirve para cruzar con mapas
+          est.textContent = 'Precisión de ' + prec.toLocaleString('es-CO') + ' m: el celular tomó la ubicación por la red, no por el GPS. ' +
+            'Active la ubicación de alta precisión, espere unos segundos al aire libre y capture de nuevo.';
+          est.className = 'gps-estado aviso';
+        } else { est.textContent = 'Ubicación registrada (precisión ' + prec + ' m).'; est.className = 'gps-estado ok'; }
+        lee(prec);
+        aplicarUbicacion();
       }, () => { est.textContent = 'No se pudo obtener la ubicación: escríbala a mano.'; }, { enableHighAccuracy: true, timeout: 15000 });
     });
   } else if (c.tipo === 'fotos') {
@@ -244,13 +294,20 @@ function dibujarCampo(c) {
       '<label class="fotos-btn">Tomar foto<input type="file" accept="image/*" capture="environment" hidden></label>' +
       '<label class="fotos-btn alterno">Elegir de la galería<input type="file" accept="image/*" multiple hidden></label></div><p class="fotos-conteo"></p></div>';
     div.querySelectorAll('input[type=file]').forEach((i) => i.addEventListener('change', () => {
-      fotos[c.id] = (fotos[c.id] || []).concat([...i.files]);
-      div.querySelector('.fotos-conteo').textContent = fotos[c.id].length + ' foto(s) — en la demo no se suben';
+      const todas = (fotos[c.id] || []).concat([...i.files]);
+      const max = c.maximo || Infinity;
+      fotos[c.id] = todas.slice(0, max);
+      div.querySelector('.fotos-conteo').textContent = fotos[c.id].length + ' de ' + max + ' foto(s)' +
+        (todas.length > max ? ' — se dejaron las primeras ' + max + ', es el máximo' : '') + ' — en la demo no se suben';
+      div.querySelectorAll('.fotos-btn').forEach((b) => b.classList.toggle('deshabilitado', fotos[c.id].length >= max));
+      i.value = '';
       set(c.id, fotos[c.id].length);
     }));
   } else if (c.tipo === 'responsables') {
-    div.innerHTML = etq + [0, 1, 2].map((i) => '<div class="responsable-caja"><h4>RESPONSABLE ' + (i + 1) + (i === 0 ? ' (obligatorio)' : ' (opcional)') + '</h4>' +
-      '<label>Nombre<input type="text" class="r-nombre"></label><label>Tarjeta profesional<input type="text" class="r-tp"></label><label>Entidad<input type="text" class="r-entidad"></label></div>').join('');
+    const r = (i, k) => esc(((D.responsables || [])[i] || {})[k] || '');
+    div.innerHTML = etq + [0, 1, 2].map((i) => '<div class="responsable-caja"><h4>RESPONSABLE ' + (i + 1) + (i === 0 ? ' (quien tiene la sesión)' : ' (opcional)') + '</h4>' +
+      ['nombre', 'tp', 'entidad'].map((k, j) => '<label>' + ['Nombre', 'Tarjeta profesional', 'Entidad'][j] + '<input type="text" class="r-' + k + '" value="' + r(i, k) + '"' + (i === 0 ? ' disabled' : '') + '></label>').join('') +
+      '</div>').join('');
     div.querySelectorAll('input').forEach((i) => i.addEventListener('input', () => set(c.id, [...div.querySelectorAll('.responsable-caja')].map((b) => ({
       nombre: b.querySelector('.r-nombre').value.trim(), tp: b.querySelector('.r-tp').value.trim(), entidad: b.querySelector('.r-entidad').value.trim() })))));
   } else if (c.tipo === 'calculado') {
@@ -271,6 +328,48 @@ SECS.forEach((sec) => {
   form.appendChild(b);
 });
 form.querySelector('[data-campo="fecha_hora_visita"] input').value = D.fecha_hora_visita;
+
+// ---------------------------------------------------------------- ubicación → municipio, zona y barrio/vereda
+// Lo que la ubicación encuentra en las capas se llena solo y se bloquea (zona urbana → barrio, rural → vereda).
+// Al cambiar la ubicación se recalculan siempre; lo que no se encuentra queda libre para escribirlo a mano.
+const AUTO = ['municipio', 'zona', 'barrio_vereda'];
+function aplicarUbicacion() {
+  const u = D.coordenadas || {};
+  const hayPunto = !!(CAPAS && u.y && u.x);
+  const encontrado = hayPunto ? zonaDePunto(CAPAS, u.y, u.x) : null;
+  const r = encontrado || {};
+  // Lo que encontró la ubicación se llena y se bloquea; lo que antes había puesto ella y ahora no encuentra, se suelta y se vacía.
+  AUTO.forEach((id) => {
+    if (r[id]) { D[id] = r[id]; D._auto[id] = true; }
+    else if (D._auto[id]) { delete D[id]; delete D._auto[id]; }
+  });
+  // Fuera de Risaralda: puede ser un sitio en el límite con otro departamento (la visita no corresponde) o una ubicación mal tomada.
+  D._fueraRisaralda = hayPunto && !encontrado;
+  avisoFueraRisaralda();
+  pintarAuto();
+  pintar();
+}
+const AVISO_FUERA = 'La ubicación está FUERA DE RISARALDA. Si el sitio queda en otro departamento, esta visita no corresponde: no la haga. ' +
+  'Si usted sí está en Risaralda, la ubicación está mal tomada: muévase a un sitio despejado y capture de nuevo.';
+function avisoFueraRisaralda() {
+  const caja = form.querySelector('[data-campo="coordenadas"]');
+  let el = caja.querySelector('.aviso-fuera');
+  if (!el) { el = document.createElement('p'); el.className = 'aviso-fuera'; el.setAttribute('role', 'alert'); caja.querySelector('.gps-estado').after(el); }
+  el.hidden = !D._fueraRisaralda;
+  el.textContent = AVISO_FUERA;
+}
+function pintarAuto() {
+  AUTO.forEach((id) => {
+    const div = form.querySelector('[data-campo="' + id + '"]');
+    const bloq = !!D._auto[id];
+    div.querySelectorAll('input, select').forEach((el) => {
+      if (el.type === 'radio') el.checked = el.value === D[id]; else el.value = D[id] || '';
+      el.disabled = bloq;
+    });
+    div.classList.toggle('bloqueado', bloq);
+  });
+}
+fetch('../zonas.json').then((r) => r.json()).then((j) => { CAPAS = j; if (D.coordenadas) aplicarUbicacion(); }).catch(() => {});
 
 // ---------------------------------------------------------------- estado y validación
 function set(id, v, sinDetalles) { D[id] = v; pintar(sinDetalles); }
@@ -306,22 +405,25 @@ function pintar(sinDetalles) {
   fila.scrollLeft += act.getBoundingClientRect().left - fila.getBoundingClientRect().left - (fila.clientWidth - act.offsetWidth) / 2;
   SECS.forEach((s) => form.querySelector('[data-seccion="' + s.id + '"]').classList.toggle('oculta', s !== vis[actual]));
   $('titulo-paso').textContent = vis[actual].titulo.toLowerCase().replace(/^(¿?)(.)/, (m, p, l) => p + l.toUpperCase());
-  $('conteo-paso').textContent = 'Paso ' + (actual + 1) + (D.hay_movimiento ? ' de ' + vis.length : '');
+  $('conteo-paso').textContent = 'Paso ' + (actual + 1) + (D.hallazgo ? ' de ' + vis.length : '');
   $('demo-aviso').hidden = actual > 0;
   $('btn-atras').style.visibility = actual ? 'visible' : 'hidden';
-  $('btn-siguiente').innerHTML = actual === vis.length - 1 && D.hay_movimiento ? 'Finalizar' : 'Siguiente &rarr;';
+  $('btn-siguiente').innerHTML = actual === vis.length - 1 && D.hallazgo ? 'Finalizar' : 'Siguiente &rarr;';
   let tot = 0, ok = 0;
   campos.forEach((c) => { if (visible(c) && c.requerido && c.tipo !== 'calculado') { tot++; if (!faltantes(c).length) ok++; } });
   $('barra-progreso-relleno').style.width = (tot ? Math.round(100 * ok / tot) : 0) + '%';
   // calificación en vivo
   const k = calcularCriticidad(D);
+  if (D._fueraRisaralda && k.advertencias) k.advertencias.unshift('La ubicación está fuera de Risaralda: verifique que la visita corresponda.');
   D._sug = k.sugerida; D._k = k;
   const sug = k.sugerida || '—';
   $('chip-sug').textContent = sug; $('chip-sug').className = 'chip ' + (NIVELES.includes(sug) ? sug : 'gris');
   $('m-amenaza').style.width = k.puntos ? Math.round(100 * (k.puntos - 3) / 13) + '%' : '0';
   $('m-expo').style.width = Math.round(100 * (k.exposicion || 0) / 4) + '%';
-  $('medidor').style.visibility = D.hay_movimiento === FICHA2.rutas.ninguna ? 'hidden' : 'visible';
-  if (k.volumen !== undefined) $('calc-volumen_m3').textContent = k.volumen ? '≈ ' + Math.round(k.volumen).toLocaleString('es-CO') + ' m³ (aproximado)' : 'Escriba largo, ancho y profundidad';
+  $('medidor').style.visibility = D.hallazgo === FICHA2.rutas.ninguna ? 'hidden' : 'visible';
+  if (k.volumen !== undefined) $('calc-volumen_m3').textContent = k.volumen
+    ? '≈ ' + Math.round(k.volumen).toLocaleString('es-CO') + ' m³ (aproximado; forma ' + k.formaVolumen + ' según el tipo de movimiento)'
+    : 'Escriba largo, ancho y profundidad';
   const F = k.factores;
   $('resultado-prio').innerHTML = !k.sugerida ? '<div class="resultado-prio"><p>Complete los pasos anteriores para ver la prioridad sugerida.</p></div>' :
     '<div class="resultado-prio"><div class="campo-etiqueta">Prioridad sugerida por el sistema</div><span class="chip ' + k.sugerida + '">' + k.sugerida + '</span>' +
@@ -342,6 +444,13 @@ function pintar(sinDetalles) {
 function ir(i) {
   const vis = pasosVisibles();
   actual = Math.max(0, Math.min(i, vis.length - 1));
+  // Al llegar al cierre por primera vez, las acciones vienen marcadas según lo registrado; después mandan las del evaluador.
+  if (vis[actual].id === 's8' && D.acciones === undefined && D.hallazgo !== FICHA2.rutas.ninguna) {
+    D.acciones = sugerirAcciones(D);
+    const caja = form.querySelector('[data-campo="acciones"]');
+    caja.querySelectorAll('input[name=acciones]').forEach((x) => { x.checked = D.acciones.includes(x.value); });
+    caja._pintarDetalles();
+  }
   $('msg-validacion').textContent = '';
   form.querySelectorAll('.faltante').forEach((x) => x.classList.remove('faltante'));
   pintar();
@@ -353,7 +462,7 @@ function marcarFaltantes(lista) {
 $('btn-atras').addEventListener('click', () => ir(actual - 1));
 $('btn-siguiente').addEventListener('click', () => {
   const vis = pasosVisibles();
-  if (!D.hay_movimiento && actual === vis.length - 1) { $('msg-validacion').textContent = 'Elija qué encontró en el sitio para continuar.'; return; }
+  if (!D.hallazgo && actual === vis.length - 1) { $('msg-validacion').textContent = 'Elija qué encontró en el sitio para continuar.'; return; }
   if (actual < vis.length - 1) {
     // avanza siempre; lo que falte queda marcado en naranja en los pasos
     return ir(actual + 1);
@@ -382,7 +491,7 @@ function terminar() {
     '<div class="botones"><a class="btn-principal" id="fb-wa" target="_blank" rel="noopener" href="#">WhatsApp</a><a class="btn-secundario" id="fb-mail" href="#">Correo</a><button type="button" class="btn-secundario" id="fb-copiar">Copiar</button></div>';
   const msg = () => {
     const F = k.factores;
-    const t = 'Comentarios a la propuesta de ficha de taludes 2.0\n\n' + ($('fb-texto').value.trim() || '(sin observaciones)') + '\n\nCaso de prueba: ' + D.hay_movimiento +
+    const t = 'Comentarios a la propuesta de ficha de taludes 2.0\n\n' + ($('fb-texto').value.trim() || '(sin observaciones)') + '\n\nCaso de prueba: ' + D.hallazgo +
       (F.A1 ? '\nMagnitud ' + F.A1.pts + ' + actividad ' + F.A2.pts + ' + señales ' + F.A3.pts + ' + velocidad ' + F.A4.pts + ' = ' + k.puntos + ' (' + k.amenaza + ') · exposición ' + k.exposicion : '') +
       '\n' + explicar(k, D) + (D.prioridad && D._dif ? '\nPrioridad final: ' + D.prioridad + ' — ' + D.justificacion_motivo + ': ' + D.justificacion_texto : '');
     $('fb-wa').href = 'https://wa.me/?text=' + encodeURIComponent(t);
@@ -394,6 +503,8 @@ function terminar() {
   fin.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 pintar();
+// La ubicación es lo primero: se pide sola al abrir la ficha.
+
 </script>
 </body>
 </html>

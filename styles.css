@@ -1986,3 +1986,55 @@ body.con-aviso .vista.pantalla-completa { top: var(--alto-aviso, 52px); }
   .gps-coords { grid-template-columns: 1fr 1fr; }
   .gps-coords label:last-child { grid-column: 1 / -1; }
 }
+
+/* ===================================================================== FICHA 2.0 (02/12/2026)
+   Lo mismo que vieron las entidades en la demo (propuesta/), dentro del formulario de siempre. */
+.tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.tarjetas.ruta { grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 720px) { .tarjetas.ruta { grid-template-columns: repeat(3, 1fr); } }
+.tarjeta-op { position: relative; display: block; cursor: pointer; min-width: 0; }
+.tarjeta-op input { position: absolute; opacity: 0; pointer-events: none; }
+.tarjeta-op > span { display: flex; flex-direction: column; gap: 4px; height: 100%; border: 1.5px solid var(--borde); border-radius: var(--radio);
+  background: #fff; padding: 10px; transition: border-color .15s, background-color .15s; overflow-wrap: anywhere; }
+.tarjeta-op svg { width: 100%; height: 54px; color: var(--azul); }
+.tarjeta-op strong { font-size: .86rem; }
+.tarjeta-op em { font-style: normal; font-size: .74rem; color: var(--texto-suave); line-height: 1.3; }
+.tarjeta-op input:checked + span { border-color: var(--azul); background: var(--azul-claro); box-shadow: inset 0 0 0 1px var(--azul); }
+.tarjeta-op input:focus-visible + span { box-shadow: 0 0 0 3px var(--azul-claro); }
+.ruta .tarjeta-op > span { padding: 14px; }
+.ruta .tarjeta-op svg { height: 70px; }
+.ruta .tarjeta-op strong { font-size: 1rem; }
+.ruta .tarjeta-op em { font-size: .8rem; }
+.masa { fill: var(--azul-claro); }
+.resultado-prio { border: 2px solid var(--azul); border-radius: var(--radio); background: #fff; padding: 14px; text-align: center; margin-bottom: 6px; }
+.resultado-prio .chip { font-size: 1.05rem; padding: 8px 18px; }
+.resultado-prio p { margin: 10px 0 0; font-size: .88rem; }
+.calc-detalle { margin-top: 10px; text-align: left; font-size: .8rem; }
+.calc-detalle summary { cursor: pointer; color: var(--azul); font-weight: 700; }
+.calc-detalle table { width: 100%; border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.calc-detalle td { padding: 4px; border-bottom: 1px solid var(--borde); vertical-align: top; overflow-wrap: anywhere; }
+.calc-detalle td:last-child { text-align: right; font-weight: 700; white-space: nowrap; }
+.avisos { background: #fff4d6; border-left: 4px solid #e6a100; border-radius: 6px; padding: 8px 10px; font-size: .8rem; margin-top: 10px; text-align: left; }
+.avisos ul { margin: 4px 0 0; padding-left: 18px; }
+.gps-estado.aviso { color: #9a3412; background: #fff4d6; border-left: 4px solid #e6a100; padding: 6px 8px; border-radius: 6px; font-weight: 600; }
+.gps-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.gps-botones > button { flex: 1 1 160px; width: auto; }
+.gps-ref { margin: 6px 0 0; font-size: .76rem; color: #5b2a86; }
+.aviso-fuera { margin: 8px 0 0; padding: 8px 10px; background: #fdecea; border-left: 4px solid #b71c1c; border-radius: 6px; color: #7f1d1d; font-size: .82rem; font-weight: 700; }
+.campo-aviso { margin: 6px 0 0; padding: 6px 8px; background: #fdecea; border-left: 4px solid var(--error); border-radius: 6px; color: #7f1d1d; font-size: .8rem; font-weight: 600; }
+.campo.bloqueado .valor-fijo { background: #eef2f5; }
+.calc-texto { font-variant-numeric: tabular-nums; }
+/* Marcar en el mapa: pantalla completa en celular, ventana centrada en computador. */
+.mapa-elegir { position: fixed; inset: 0; z-index: 3000; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; padding: 0; }
+.mapa-elegir-caja { background: #fff; width: 100%; height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+.mapa-elegir-ayuda { margin: 0; font-size: .85rem; }
+.mapa-ref { color: #6a1b9a; }
+.mapa-yo { color: #1a73e8; }
+.mapa-elegir-mapa { flex: 1; min-height: 240px; border-radius: var(--radio); border: 1px solid var(--borde); }
+.mapa-elegir-botones { display: flex; gap: 8px; }
+.mapa-elegir-botones > button { flex: 1; width: auto; }
+@media (min-width: 720px) {
+  .mapa-elegir { padding: 24px; }
+  .mapa-elegir-caja { max-width: 860px; height: min(640px, 100%); border-radius: var(--radio); }
+}
+@media (prefers-reduced-motion: reduce) { .tarjeta-op > span { transition: none; } }

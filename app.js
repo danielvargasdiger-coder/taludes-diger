@@ -2587,7 +2587,7 @@ async function sincronizar(silencioso = false) {
  */
 function fichaSinFotos(datos) {
   const ficha = Object.assign({}, datos);
-  FICHA_SCHEMA.secciones.forEach((s) => s.campos.forEach((c) => { if (c.tipo === 'fotos') delete ficha[c.id]; }));
+  camposDeFotos().forEach((id) => delete ficha[id]);
   return ficha;
 }
 
@@ -2728,17 +2728,23 @@ async function enviarCola(silencioso) {
   pintarTodo();
 }
 
+/** Los campos de fotos de las dos fichas (y el acta de visita de CARDER). */
+function camposDeFotos() {
+  const ids = [];
+  FICHA_SCHEMA.secciones.forEach((s) => s.campos.forEach((c) => { if (c.tipo === 'fotos') ids.push(c.id); }));
+  return ids.concat(FICHA2.actaCarder.id);
+}
+
 function recolectarFotos(datos) {
   const lista = [];
-  FICHA_SCHEMA.secciones.forEach((sec) => sec.campos.forEach((campo) => {
-    if (campo.tipo !== 'fotos') return;
+  camposDeFotos().forEach((id) => { const campo = { id };
     (datos[campo.id] || []).forEach((f, i) => {
       // f.mini solo existe en fichas hechas con una versión anterior; si
       // está, se sigue subiendo para no dejarla a medias.
       lista.push({ campo: campo.id, indice: i, nombre: f.nombre,
                    dataUrl: f.dataUrl, mini: f.mini || '' });
     });
-  }));
+  });
   return lista;
 }
 
@@ -3585,7 +3591,27 @@ async function abrirFicha(solicitud) {
   if (borrador) toast('Se recuperó el borrador guardado');
 }
 
+/**
+ * FICHA 2.0 (02/12/2026). Las fichas NUEVAS salen con la 2.0 (ficha2-schema.js). Los borradores que ya estaban en el
+ * celular siguen con la 1.0 hasta enviarse: no traen version_ficha. Con FICHA_NUEVA = false todo vuelve a la 1.0.
+ * La 2.0 NO trae la coordenada ni el barrio de la solicitud (Daniel: casi nunca son los verdaderos): la ubicación la da
+ * el evaluador desde el sitio o en el mapa, y la de la solicitud solo se muestra como referencia.
+ */
+const FICHA_NUEVA = true;
+function esquemaFicha() { return esFicha2(APP.datos) ? FICHA2 : FICHA_SCHEMA; }
+
 function datosIniciales(s) {
+  if (FICHA_NUEVA) {
+    return {
+      version_ficha: 'Ficha 2.0',
+      codigo_evaluacion: String(s.idSolicitud),
+      fecha_hora_visita: ahoraLocal(),
+      municipio: APP.perfil.municipio || '',
+      direccion_referencia: [s.direccion, s.edificacion].filter(Boolean).join(' — '),
+      responsables: [{ nombre: APP.perfil.nombre, tp: APP.perfil.tp, entidad: APP.perfil.entidad }, {}, {}],
+      _auto: {}
+    };
+  }
   return {
     codigo_evaluacion: String(s.idSolicitud),
     fecha_hora_visita: ahoraLocal(),
@@ -3785,7 +3811,7 @@ function panelSolicitud(s) {
 function dibujarIndice() {
   const caja = $('#indice-secciones');
   if (!caja) return;
-  caja.innerHTML = FICHA_SCHEMA.secciones.map((sec) =>
+  caja.innerHTML = esquemaFicha().secciones.map((sec) =>
     '<button type="button" class="ind-sec" data-ir="' + esc(sec.id) + '" ' +
       'title="' + esc(sec.numero + '. ' + sec.titulo) + '">' + esc(sec.numero) + '</button>'
   ).join('');
@@ -3797,6 +3823,7 @@ function dibujarIndice() {
       // Si está plegada se abre: saltar a una sección cerrada no sirve
       // de nada, el geólogo tendría que tocar otra vez.
       bloque.classList.remove('cerrada');
+      alAbrirSeccion2(b.dataset.ir);
       bloque.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
@@ -3824,12 +3851,24 @@ function esHallazgoCarder() {
 }
 
 /** Las secciones del formulario que se está llenando: las del esquema, más los datos SOS si es un hallazgo de CARDER. */
+/** CARDER, ficha 2.0: el acta de visita (foto del papel) va en el paso 9, después de las fotos. */
+function conActaCarder(secciones) {
+  if (!esFicha2(APP.datos) || !APP.perfil || !/CARDER/i.test(APP.perfil.entidad || '')) return secciones;
+  return secciones.map((sec) => {
+    const i = sec.campos.findIndex((c) => c.id === 'fotos');
+    if (i === -1) return sec;
+    return Object.assign({}, sec, { campos: sec.campos.slice(0, i + 1).concat(FICHA2.actaCarder, sec.campos.slice(i + 1)) });
+  });
+}
+
 function seccionesFormulario() {
-  if (!esHallazgoCarder()) return FICHA_SCHEMA.secciones;
-  return FICHA_SCHEMA.secciones.map((sec) => {
+  const esq = esquemaFicha();
+  if (!esHallazgoCarder()) return conActaCarder(esq.secciones);
+  return conActaCarder(esq.secciones).map((sec) => {
     if (sec.id !== 's1') return sec;
     const i = sec.campos.findIndex((c) => c.id === 'hay_movimiento');
-    return Object.assign({}, sec, { campos: sec.campos.slice(0, i).concat(CAMPOS_SOS_CARDER, sec.campos.slice(i)) });
+    const corte = i === -1 ? sec.campos.length : i;   // 2.0: al final del paso 1 (no hay "hay_movimiento" en él)
+    return Object.assign({}, sec, { campos: sec.campos.slice(0, corte).concat(CAMPOS_SOS_CARDER, sec.campos.slice(corte)) });
   });
 }
 
@@ -3861,7 +3900,10 @@ function dibujarFormulario() {
         '<button type="button" class="btn-siguiente">Siguiente sección &rarr;</button>' +
       '</div>';
 
-    bloque.querySelector('.seccion-cabeza').addEventListener('click', () => bloque.classList.toggle('cerrada'));
+    bloque.querySelector('.seccion-cabeza').addEventListener('click', () => {
+      bloque.classList.toggle('cerrada');
+      if (!bloque.classList.contains('cerrada')) alAbrirSeccion2(sec.id);
+    });
 
     const rejilla = bloque.querySelector('.rejilla');
     sec.campos.forEach((campo) => rejilla.appendChild(dibujarCampo(campo)));
@@ -3880,8 +3922,9 @@ function dibujarFormulario() {
     // Pasar a la siguiente sección que SÍ aplique, saltándose las apagadas.
     bloque.querySelector('.btn-siguiente').addEventListener('click', () => {
       bloque.classList.add('cerrada');
-      const desde = FICHA_SCHEMA.secciones.findIndex((x) => x.id === sec.id);
-      const siguiente = FICHA_SCHEMA.secciones.slice(desde + 1).find((x) => !seccionOmitida(x));
+      const lista = esquemaFicha().secciones;
+      const desde = lista.findIndex((x) => x.id === sec.id);
+      const siguiente = lista.slice(desde + 1).find((x) => !seccionOmitida(x));
       if (siguiente) abrirSeccion(siguiente.id);
       else $('#btn-enviar-ficha').scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
@@ -3897,12 +3940,20 @@ function dibujarCampo(campo) {
   div.className = 'campo ancho-' + (campo.ancho || 'completo');
   div.dataset.campo = campo.id;
 
-  const etiqueta = campo.tipo === 'valoracion' ? '' :
-    '<label class="campo-etiqueta">' + esc(campo.etiqueta) +
+  const etiqueta = campo.tipo === 'valoracion' || campo.tipo === 'calculado' ? '' :
+    '<label class="campo-etiqueta">' + esc(campo.etiqueta) + (campo.unidad ? ' (' + esc(campo.unidad) + ')' : '') +
     (campo.requerido ? ' <span class="req">*</span>' : '') + '</label>' +
     (campo.ayuda ? '<p class="campo-ayuda">' + esc(campo.ayuda) + '</p>' : '');
 
   const valor = APP.datos[campo.id];
+
+  // 2.0: lo que llenó la ubicación (municipio, zona, barrio o vereda) queda fijo. Se cambia corrigiendo la ubicación.
+  if (campo.auto && (APP.datos._auto || {})[campo.id] && !(campo.id === 'municipio' && APP.perfil.municipio)) {
+    div.classList.add('bloqueado');
+    div.innerHTML = etiqueta + '<div class="valor-fijo">' + esc(valor || '—') +
+      '<span class="candado" title="Lo llenó la ubicación">' + icono('candado') + '</span></div>';
+    return div;
+  }
 
   switch (campo.tipo) {
     case 'texto':
@@ -3926,6 +3977,7 @@ function dibujarCampo(campo) {
       div.innerHTML = etiqueta + '<input type="' + tipoHtml + '"' +
         (campo.tipo === 'numero' ? ' inputmode="decimal"' : campo.teclado ? ' inputmode="' + campo.teclado + '"' : '') +
         ' value="' + esc(valor || '') + '">';
+      if (campo.tipo === 'numero' && esFicha2(APP.datos)) { conectarNumero2(div, campo); break; }
       div.querySelector('input').addEventListener('input', (e) => {
         if (campo.tipo === 'numero') {
           const limpio = normalizarNumero(e.target.value);
@@ -3969,11 +4021,15 @@ function dibujarCampo(campo) {
     }
 
     case 'radio':
-    case 'checkbox': {
-      const multiple = campo.tipo === 'checkbox';
+    case 'checkbox':
+    case 'unica':
+    case 'ruta':
+    case 'prioridad':
+    case 'multiple': {
+      const multiple = campo.tipo === 'checkbox' || campo.tipo === 'multiple';
       const sel = multiple ? (valor || []) : valor;
-      const clase = campo.destacado ? 'opciones opciones-destacadas' : 'opciones';
-      div.innerHTML = etiqueta + '<div class="' + clase + '">' + campo.opciones.map((op) => {
+      const clase = campo.destacado || (campo.descripciones && campo.tipo !== 'radio') ? 'opciones opciones-destacadas' : 'opciones';
+      div.innerHTML = etiqueta + (campo.dibujos ? tarjetasConDibujo(campo, sel, multiple) : '<div class="' + clase + '">' + campo.opciones.map((op) => {
         const marcado = multiple ? sel.includes(op) : sel === op;
         const desc = campo.descripciones && campo.descripciones[op]
           ? '<em>' + esc(campo.descripciones[op]) + '</em>' : '';
@@ -3981,15 +4037,15 @@ function dibujarCampo(campo) {
           '<input type="' + (multiple ? 'checkbox' : 'radio') + '" name="' + campo.id + '" value="' + esc(op) + '"' +
           (marcado ? ' checked' : '') + '>' +
           '<span>' + esc(op) + desc + '</span></label>';
-      }).join('') + '</div>' +
-      (campo.detalles ? '<div class="detalles"></div>' : '');
+      }).join('') + '</div>') +
+      (campo.detalles || campo.tipo === 'prioridad' ? '<div class="detalles"></div>' : '');
 
       // Campos que se abren al marcar su opción ("Otro" → ¿cuál?).
       const caja = div.querySelector('.detalles');
       const pintarDetalles = () => {
         if (!caja) return;
-        const activos = Array.from(div.querySelectorAll('.opciones input:checked')).map((x) => x.value);
-        caja.innerHTML = Object.keys(campo.detalles)
+        const activos = Array.from(div.querySelectorAll('input[name="' + campo.id + '"]:checked')).map((x) => x.value);
+        caja.innerHTML = Object.keys(campo.detalles || {})
           .filter((op) => activos.includes(op))
           .map((op) => {
             const d = campo.detalles[op];
@@ -4002,7 +4058,10 @@ function dibujarCampo(campo) {
                 ' value="' + esc(APP.datos[d.id] || '') + '" ' +
                 'placeholder="' + (esNumero ? 'Cantidad' : 'Escribe aquí') + '">' +
             '</div>';
-          }).join('');
+          }).join('') + (campo.tipo === 'prioridad' ? justificacionHtml(campo) : '');
+        caja.querySelectorAll('select[data-id], textarea[data-id]').forEach((el) => {
+          el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => setValor(el.dataset.id, el.value));
+        });
         caja.querySelectorAll('input').forEach((inp) => {
           inp.addEventListener('input', () => {
             if (inp.dataset.numero) {
@@ -4016,15 +4075,23 @@ function dibujarCampo(campo) {
         });
       };
 
-      div.querySelectorAll('.opciones input').forEach((inp) => inp.addEventListener('change', () => {
+      div._pintarDetalles = pintarDetalles;
+      div.querySelectorAll('input[name="' + campo.id + '"]').forEach((inp) => inp.addEventListener('change', () => {
         if (multiple) {
-          setValor(campo.id, Array.from(div.querySelectorAll('.opciones input:checked')).map((x) => x.value));
+          let arr = Array.from(div.querySelectorAll('input[name="' + campo.id + '"]:checked')).map((x) => x.value);
+          // Opciones excluyentes de la 2.0 ("Ninguno", "Seco", "No se identifica"): marcarla quita las demás, y al revés.
+          const ex = campo.exclusivas || [];
+          if (inp.checked && ex.includes(inp.value)) arr = [inp.value];
+          else if (inp.checked) arr = arr.filter((x) => !ex.includes(x));
+          div.querySelectorAll('input[name="' + campo.id + '"]').forEach((x) => { x.checked = arr.includes(x.value); });
+          setValor(campo.id, arr);
         } else {
           setValor(campo.id, inp.value);
         }
+        if (campo.tipo === 'prioridad') pintarDetalles();
         // Al desmarcar la opción se borra su detalle, para no dejar datos huérfanos.
         if (campo.detalles) {
-          const activos = Array.from(div.querySelectorAll('.opciones input:checked')).map((x) => x.value);
+          const activos = Array.from(div.querySelectorAll('input[name="' + campo.id + '"]:checked')).map((x) => x.value);
           Object.keys(campo.detalles).forEach((op) => {
             if (!activos.includes(op)) delete APP.datos[campo.detalles[op].id];
           });
@@ -4036,7 +4103,15 @@ function dibujarCampo(campo) {
       break;
     }
 
+    case 'calculado': {
+      // volumen_m3: el texto lo pone progreso2(). valoracion: el recuadro de la prioridad sugerida.
+      div.innerHTML = campo.id === 'valoracion' ? '<div class="resultado-prio-caja"></div>'
+        : '<label class="campo-etiqueta">' + esc(campo.etiqueta) + '</label><div class="valor-fijo calc-texto"></div>';
+      break;
+    }
+
     case 'gps': {
+      if (esFicha2(APP.datos)) { dibujarGps2(div, campo, etiqueta); break; }
       const c = valor || {};
       div.innerHTML = etiqueta +
         '<div class="gps-caja">' +
@@ -4246,7 +4321,8 @@ function dibujarCampo(campo) {
         grid.innerHTML = fotos.map((f, i) =>
           '<div class="foto-item"><img src="' + f.dataUrl + '" alt="">' +
           '<button type="button" class="foto-quitar" data-i="' + i + '">&times;</button></div>').join('');
-        conteo.textContent = fotos.length + ' de ' + campo.maxArchivos + ' fotos';
+        conteo.textContent = campo.maxArchivos === 1 ? (fotos.length ? 'Foto cargada. Para cambiarla, quítela con la ×.' : 'Sin foto todavía')
+          : fotos.length + ' de ' + campo.maxArchivos + ' fotos';
         grid.querySelectorAll('.foto-quitar').forEach((b) => b.addEventListener('click', () => {
           const arr = (APP.datos[campo.id] || []).slice();
           arr.splice(Number(b.dataset.i), 1);
@@ -4272,7 +4348,7 @@ function dibujarCampo(campo) {
           const actuales = (APP.datos[campo.id] || []).slice();
           for (const arch of archivos) {
             if (actuales.length >= campo.maxArchivos) {
-              toast('Máximo ' + campo.maxArchivos + ' fotos', 'error');
+              toast(campo.maxArchivos === 1 ? 'Ya hay una foto: quítela con la × para cambiarla' : 'Máximo ' + campo.maxArchivos + ' fotos', 'error');
               break;
             }
             cargando(true, 'Procesando foto…');
@@ -4289,7 +4365,9 @@ function dibujarCampo(campo) {
               // celular y ~30% más de datos móviles al subirla.
               actuales.push({
                 nombre: arch.name || 'foto.jpg',
-                dataUrl: await comprimirImagen(arch, CONFIG.ANCHO_MAX_FOTO, CONFIG.CALIDAD_FOTO)
+                dataUrl: campo.documento
+                  ? await comprimirImagen(arch, campo.documento.ancho, campo.documento.calidad, true)
+                  : await comprimirImagen(arch, CONFIG.ANCHO_MAX_FOTO, CONFIG.CALIDAD_FOTO)
               });
             } catch (err) {
               toast('No se pudo procesar la foto', 'error');
@@ -4328,6 +4406,416 @@ function dibujarCampo(campo) {
   return div;
 }
 
+// ---------------------------------------------------------------- FICHA 2.0 (02/12/2026)
+// Lo propio de la 2.0 dentro del mismo formulario de siempre (borradores, cola sin señal, validación, envío y fotos
+// son los de la 1.0). La ficha, el cálculo y los filtros de números están en ficha2-schema.js.
+
+/** Pictogramas del perfil del talud (la masa movida en azul claro). Los mismos de la demo que vieron las entidades. */
+const DIBUJO = (cuerpo) => '<svg viewBox="0 0 80 50" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + cuerpo + '</svg>';
+const LADERA_SVG = '<path d="M2 12H22L58 42H78"/>';
+const DIBUJOS_FICHA = {
+  'caida': DIBUJO('<path d="M2 10H32V44H78"/><rect class="masa" x="40" y="30" width="8" height="7" transform="rotate(20 44 33)"/><rect class="masa" x="52" y="38" width="6" height="5"/><path d="M33 14C42 16 44 22 43 28" stroke-dasharray="3 3"/>'),
+  'volcamiento': DIBUJO('<path d="M2 10H30V44H78"/><path class="masa" d="M31 12L38 10L46 40L39 42Z"/><path d="M36 6C46 6 50 12 50 20" /><path d="M47 18L50 21L53 17"/>'),
+  'rotacional': DIBUJO(LADERA_SVG + '<path class="masa" d="M24 14Q22 38 56 42L44 32Z" stroke-width="1.5"/><path d="M24 14Q22 40 58 42" stroke-dasharray="3 3"/><path d="M30 22Q30 30 40 34"/><path d="M37 35L41 34L39 31"/>'),
+  'traslacional': DIBUJO(LADERA_SVG + '<path class="masa" d="M28 17L54 39L58 36L32 14Z" stroke-width="1.5"/><path d="M26 20L56 44" stroke-dasharray="3 3"/><path d="M36 22L48 32"/><path d="M45 32L49 33L48 29"/>'),
+  'flujo': DIBUJO(LADERA_SVG + '<path class="masa" d="M26 15C32 22 36 26 42 33C50 40 62 40 74 44L46 44C40 40 34 30 26 15Z" stroke-width="1.5"/><path d="M34 26C38 30 40 34 46 38" stroke-dasharray="3 3"/>'),
+  'reptacion': DIBUJO(LADERA_SVG + '<path d="M30 18L27 8M42 28L38 18M54 38L49 28"/><path d="M33 26L44 35M45 36L44 32L48 34" />'),
+  'complejo': DIBUJO(LADERA_SVG + '<path class="masa" d="M24 14Q24 30 38 32C46 36 60 40 74 44L50 44C44 40 34 36 30 30Z" stroke-width="1.5"/>'),
+  'nd': DIBUJO(LADERA_SVG + '<path d="M50 16C50 10 60 10 60 16C60 20 55 20 55 25"/><circle cx="55" cy="30" r="1" fill="currentColor"/>'),
+  'ruta-mov': DIBUJO(LADERA_SVG + '<path class="masa" d="M24 14Q24 36 54 40L58 42H70L60 38Z" stroke-width="1.5"/><path d="M34 26L46 36M43 36L47 37L46 33"/>'),
+  'ruta-ine': DIBUJO(LADERA_SVG + '<path d="M14 12L16 8L18 12L20 8" /><path d="M64 42V32H74V42"/><path d="M62 33L69 27L76 33"/><path d="M67 36L69 38L68 40"/>'),
+  'ruta-no': DIBUJO('<path d="M2 44H78"/><path d="M26 44V24H54V44"/><path d="M22 26L40 12L58 26"/><path d="M38 30L42 34L40 38" /><circle cx="64" cy="18" r="7"/><path d="M61 18L63.5 20.5L67.5 15.5"/>'),
+  'pend-baja': DIBUJO('<path d="M4 44H24L60 38H76"/>'),
+  'pend-media': DIBUJO('<path d="M4 44H18L56 20H76"/>'),
+  'pend-alta': DIBUJO('<path d="M4 44H26L38 8H76"/>')
+};
+
+function tarjetasConDibujo(campo, sel, multiple) {
+  return '<div class="tarjetas' + (campo.tipo === 'ruta' ? ' ruta' : '') + '">' + campo.opciones.map((op) => {
+    const marcado = multiple ? (sel || []).includes(op) : sel === op;
+    return '<label class="tarjeta-op"><input type="' + (multiple ? 'checkbox' : 'radio') + '" name="' + campo.id + '" value="' + esc(op) + '"' +
+      (marcado ? ' checked' : '') + '><span>' + (DIBUJOS_FICHA[campo.dibujos[op]] || '') + '<strong>' + esc(op) + '</strong>' +
+      (campo.descripciones && campo.descripciones[op] ? '<em>' + esc(campo.descripciones[op]) + '</em>' : '') + '</span></label>';
+  }).join('') + '</div>';
+}
+
+/** Si la prioridad final no es la sugerida: motivo y explicación (obligatorios). */
+function justificacionHtml(campo) {
+  const D = APP.datos, sug = calcularCriticidad(D).sugerida;
+  if (!NIVELES.includes(sug) || !D.prioridad || D.prioridad === sug) return '';
+  const sube = NIVELES.indexOf(D.prioridad) > NIVELES.indexOf(sug);
+  return '<div class="detalle" data-detalle="justificacion_motivo"><label class="campo-etiqueta">¿Por qué la ' + (sube ? 'sube' : 'baja') +
+      ' de ' + esc(sug) + ' a ' + esc(D.prioridad) + '? <span class="req">*</span></label>' +
+      '<select data-id="justificacion_motivo"><option value="">Selecciona el motivo</option>' + campo.justificacion.motivos.map((m) =>
+        '<option' + (D.justificacion_motivo === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
+    '<div class="detalle" data-detalle="justificacion_texto"><label class="campo-etiqueta">Explique (mínimo ' + campo.justificacion.minimo +
+      ' caracteres) <span class="req">*</span></label><textarea data-id="justificacion_texto">' + esc(D.justificacion_texto || '') + '</textarea></div>';
+}
+
+/**
+ * Números de la 2.0 (alturas, medidas, viviendas, distancias). Cualquier teclado: coma o punto, sin signos ni letras.
+ * Al escribir solo se filtra (nunca se corre el punto); al terminar se deja limpio. Fuera de rango: aviso y no deja enviar.
+ */
+function conectarNumero2(div, campo) {
+  const inp = div.querySelector('input');
+  if (campo.entero) inp.setAttribute('inputmode', 'numeric');
+  const aviso = document.createElement('p');
+  aviso.className = 'campo-aviso';
+  aviso.hidden = true;
+  div.appendChild(aviso);
+  const revisar = () => {
+    const v = +limpiarNumero(inp.value, campo);
+    const malo = !!campo.max && v > campo.max;
+    aviso.hidden = !malo;
+    if (malo) aviso.textContent = 'Revise: ' + v.toLocaleString('es-CO') + (campo.unidad && campo.unidad !== 'No.' ? ' ' + campo.unidad : '') +
+      ' es demasiado (máximo ' + campo.max.toLocaleString('es-CO') + '). ¿Se corrió la coma?';
+  };
+  inp.addEventListener('input', () => {
+    const t = filtroTecleo(inp.value, campo);
+    if (t !== inp.value) inp.value = t;
+    setValor(campo.id, t);
+    revisar();
+  });
+  inp.addEventListener('change', () => {
+    const l = limpiarNumero(inp.value, campo);
+    if (l !== inp.value) inp.value = l;
+    setValor(campo.id, l);
+    revisar();
+  });
+  revisar();
+}
+
+/** El punto de la solicitud, solo como referencia (casi nunca es el verdadero). null si no trae uno creíble. */
+function puntoSolicitud() {
+  const s = APP.solicitudActual || {};
+  const p = limpiarPar(s.latitud, s.longitud);
+  return p.y && p.x && coordPlausible(p.y, p.x) ? { y: +p.y, x: +p.x } : null;
+}
+
+/**
+ * La ubicación en la 2.0. "¿Está en el sitio?" decide: Sí → GPS (una lectura NUEVA: la guardada podría ser de la
+ * oficina); No → marcar en el mapa o escribirla. Nunca se llena sola con la de la solicitud.
+ */
+function dibujarGps2(div, campo, etiqueta) {
+  const c = APP.datos[campo.id] || {};
+  div.innerHTML = etiqueta +
+    '<div class="gps-caja">' +
+      '<div class="gps-botones">' +
+        '<button type="button" class="btn-secundario btn-gps">' + icono('ubicacion') + ' Tomar mi ubicación</button>' +
+        '<button type="button" class="btn-secundario btn-mapa">' + icono('mapa') + ' Marcar en el mapa</button>' +
+      '</div>' +
+      '<div class="gps-coords">' +
+        '<label>Latitud (Y)<input type="text" inputmode="decimal" autocomplete="off" class="gps-y" value="' + esc(c.y || '') + '" placeholder="4.8123456"></label>' +
+        '<label>Longitud (X)<input type="text" inputmode="decimal" autocomplete="off" class="gps-x" value="' + esc(c.x || '') + '" placeholder="-75.7012345"></label>' +
+        '<label>Altitud (m)<input type="text" inputmode="decimal" autocomplete="off" class="gps-z" value="' + esc(c.z || '') + '" placeholder="1487"></label>' +
+      '</div>' +
+      '<p class="gps-estado"></p>' +
+      '<p class="aviso-fuera" role="alert" hidden></p>' +
+      '<p class="gps-ref" hidden></p>' +
+      '<div class="cercanas"></div>' +
+    '</div>';
+  const $y = div.querySelector('.gps-y'), $x = div.querySelector('.gps-x'), $z = div.querySelector('.gps-z');
+  const est = div.querySelector('.gps-estado'), btn = div.querySelector('.btn-gps');
+  const ETIQUETA = btn.innerHTML;
+  const guardar = (y, x, precision, fuente) => {
+    setValor(campo.id, { y: String(y), x: String(x), z: $z.value, precision: precision == null ? null : precision, fuente: fuente });
+    pintarUbicacion2(div);
+  };
+
+  // Escrita a mano: al escribir solo se filtra; al terminar se limpia (coma, menos, punto corrido, trocadas) y se ubica.
+  [$y, $x].forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const par = separarPar(inp.value);              // pegaron "4.81, -75.70" (Google Maps) en una casilla
+      if (par) { $y.value = par.y; $x.value = par.x; guardar(par.y, par.x, null, 'manual'); aplicarUbicacion2(); return; }
+      if (inp.value.indexOf('°') === -1) {             // grados y minutos pegados: se convierten al terminar
+        let t = filtroTecleo(inp.value, { negativo: true });
+        if (inp === $x) t = longitudOeste(t);
+        if (t !== inp.value) inp.value = t;
+      }
+      guardar($y.value, $x.value, null, 'manual');
+    });
+    inp.addEventListener('change', () => {
+      if (!$y.value && !$x.value) return;
+      const p = limpiarPar($y.value, $x.value);
+      $y.value = p.y; $x.value = p.x;
+      if (p.cambiadas) toast('La latitud y la longitud estaban trocadas: se pusieron en su sitio.');
+      guardar(p.y, p.x, null, 'manual');
+      aplicarUbicacion2();
+    });
+  });
+  $z.addEventListener('input', () => { const t = filtroTecleo($z.value); if (t !== $z.value) $z.value = t; guardar($y.value, $x.value, (APP.datos[campo.id] || {}).precision, (APP.datos[campo.id] || {}).fuente || 'manual'); });
+  $z.addEventListener('change', () => { $z.value = limpiarNumero($z.value, { altitud: true }); guardar($y.value, $x.value, (APP.datos[campo.id] || {}).precision, (APP.datos[campo.id] || {}).fuente || 'manual'); });
+
+  btn.addEventListener('click', () => {
+    if (GPS.buscando) { usarLoQueHayaGps(); return; }   // segundo toque = aceptar ya
+    btn.textContent = '○ Buscando…';
+    pedirUbicacion({
+      progreso: (mejor, seg) => {
+        est.className = 'gps-estado';
+        est.textContent = mejor ? 'Afinando… ±' + mejor.precision + ' m (' + seg + ' s)' : 'Buscando señal GPS… (' + seg + ' s)';
+        btn.textContent = mejor ? '✓ Usar esta (±' + mejor.precision + ' m)' : '○ Buscando… (' + seg + ' s)';
+      },
+      listo: (p) => {
+        btn.innerHTML = ETIQUETA;
+        $y.value = p.y; $x.value = p.x;
+        if (p.z !== '') $z.value = p.z;
+        guardar(p.y, p.x, p.precision, 'gps');
+        aplicarUbicacion2();
+      },
+      error: (err) => {
+        btn.innerHTML = ETIQUETA;
+        est.className = 'gps-estado malo';
+        est.textContent = err.code === 1
+          ? 'Permiso de ubicación denegado. Actívelo en los ajustes del navegador, o marque el punto en el mapa.'
+          : 'No se pudo obtener la ubicación. Intente al aire libre, o marque el punto en el mapa.';
+      }
+    }, true);
+  });
+
+  div.querySelector('.btn-mapa').addEventListener('click', async () => {
+    const a = APP.datos[campo.id] || {};
+    const y = limpiarCoordenada(a.y, 'y'), x = limpiarCoordenada(a.x, 'x');
+    const p = await elegirEnMapa(y && x && coordPlausible(y, x) ? { y: +y, x: +x } : null, puntoSolicitud());
+    if (!p) return;
+    $y.value = p.y; $x.value = p.x;
+    guardar(p.y, p.x, null, 'mapa');
+    aplicarUbicacion2();
+  });
+  pintarUbicacion2(div);
+  // El evaluador siempre está en el sitio (Daniel, 02/12/2026): sin ubicación, el GPS se toma solo, una vez por ficha.
+  if (!(c.y || c.x) && !GPS_PEDIDO.has(APP.datos)) { GPS_PEDIDO.add(APP.datos); setTimeout(() => btn.isConnected && !GPS.buscando && btn.click(), 300); }
+}
+const GPS_PEDIDO = new WeakSet();
+
+/** Lo que se ve debajo de la ubicación: de dónde salió, avisos, qué se llenó solo, la solicitud y visitas cercanas. */
+function pintarUbicacion2(div) {
+  div = div || $('#form-ficha .campo[data-campo="coordenadas"]');
+  if (!div) return;
+  const D = APP.datos, c = D.coordenadas || {};
+  const y = limpiarCoordenada(c.y, 'y'), x = limpiarCoordenada(c.x, 'x');
+  const est = div.querySelector('.gps-estado');
+  if (!GPS.buscando) {
+    const FUENTE = { gps: 'Tomada con el GPS', mapa: 'Marcada en el mapa', manual: 'Escrita a mano' };
+    const mala = c.fuente === 'gps' && c.precision > LIMITE_GPS;
+    est.className = 'gps-estado' + (y && x ? (mala ? ' aviso' : c.fuente === 'gps' ? ' ' + calidadGps(c.precision) : ' ok') : '');
+    est.textContent = y && x
+      ? (FUENTE[c.fuente] || 'Ubicación registrada') + (c.precision ? ' · precisión ±' + c.precision + ' m' : '') +
+        (mala ? '. El celular la tomó por la red, no por el GPS: espere al aire libre y tómela de nuevo.' : '.')
+      : 'Toque «Tomar mi ubicación», márquela en el mapa o escriba la coordenada.';
+  }
+  const fuera = div.querySelector('.aviso-fuera');
+  const entidad = APP.perfil.entidad || 'Su entidad';
+  const texto = D._aviso === 'fuera-risaralda' || (y && x && !coordPlausible(y, x))
+    ? 'La ubicación está FUERA DE RISARALDA. Si el sitio queda en otro departamento, esta visita no corresponde: no la haga. ' +
+      'Si usted sí está en Risaralda, la ubicación está mal tomada: tómela de nuevo al aire libre o márquela en el mapa.'
+    : D._aviso === 'fuera-municipio'
+      ? 'La ubicación cae en ' + (D._donde || 'otro municipio') + ', fuera de ' + APP.perfil.municipio + '. ' + entidad + ' trabaja solo en ' +
+        APP.perfil.municipio + ': verifique que la visita le corresponda. Si usted está en ' + APP.perfil.municipio +
+        ', la ubicación está mal tomada: tómela de nuevo o márquela en el mapa.'
+      : '';
+  fuera.hidden = !texto;
+  fuera.textContent = texto;
+  const ref = puntoSolicitud(), refEl = div.querySelector('.gps-ref');
+  refEl.hidden = !ref;
+  if (ref) refEl.textContent = 'Punto reportado en la solicitud: ' + ref.y.toFixed(5) + ', ' + ref.x.toFixed(5) +
+    (y && x ? ' — a ' + distanciaMetros(+y, +x, ref.y, ref.x).toLocaleString('es-CO') + ' m de esta ubicación' : '') + '. Es solo una referencia: suele no ser exacto.';
+  const caja = div.querySelector('.cercanas');
+  const cerca = y && x ? visitasCercanas(y, x) : [];
+  caja.innerHTML = cerca.length ? '<div class="aviso-cercanas"><b>' + icono('info') + ' ' + cerca.length + ' visita(s) a menos de ' +
+      CONFIG.METROS_ALERTA_CERCANIA + ' m de este punto</b><p>Pueden ser otro talud: ábralas y compare. Nunca omita una visita por este aviso.</p>' +
+      cerca.slice(0, 4).map((h) => '<button type="button" class="cercana" data-id="' + esc(h.idVisita) + '"><span class="cercana-dist">' + h.distancia +
+        ' m</span><span class="cercana-txt"><b>' + esc(h.direccion || h.barrio || 'Sin dirección') + '</b><small>' + esc(fechaBonita(h.fechaVisita)) +
+        (h.entidad ? ' · ' + esc(h.entidad) : '') + '</small></span></button>').join('') + '</div>' : '';
+  caja.querySelectorAll('.cercana').forEach((b) => b.addEventListener('click', () => abrirDetalle(b.dataset.id)));
+}
+
+let ZONAS_RISARALDA = null;
+/** Municipios, zonas y barrios o veredas (zonas.json, guardado en el celular por el service worker: sirve sin señal). */
+function capasZonas() {
+  if (!ZONAS_RISARALDA) {
+    ZONAS_RISARALDA = fetch('zonas.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { if (!j) ZONAS_RISARALDA = null; return j; });
+  }
+  return ZONAS_RISARALDA;
+}
+
+/**
+ * Con la ubicación se llenan y bloquean municipio, zona y barrio o vereda (ubicacionDe en ficha2-schema.js). DIGER e
+ * Infraestructura tienen Pereira fijo: si el punto cae en otro municipio no se llena nada más y se avisa en rojo.
+ * Lo que antes había puesto la ubicación y ahora no encuentra, se suelta y se vacía para escribirlo a mano.
+ */
+async function aplicarUbicacion2() {
+  const D = APP.datos, c = D.coordenadas || {};
+  const y = limpiarCoordenada(c.y, 'y'), x = limpiarCoordenada(c.x, 'x');
+  let r = { datos: {}, aviso: '', donde: '' };
+  if (y && x) {
+    const capas = await capasZonas();
+    if (capas) r = ubicacionDe(capas, y, x, APP.perfil.municipio || '');
+  }
+  if (APP.datos !== D) return;                         // se cerró o cambió la ficha mientras se buscaba
+  const auto = D._auto = D._auto || {};
+  ['municipio', 'zona', 'barrio_vereda'].forEach((id) => {
+    if (id === 'municipio' && APP.perfil.municipio) return;   // fijo por la entidad
+    if (r.datos[id]) { D[id] = r.datos[id]; auto[id] = true; }
+    else if (auto[id]) { delete D[id]; delete auto[id]; }
+  });
+  D._aviso = r.aviso;
+  D._donde = r.donde;
+  ['municipio', 'zona', 'barrio_vereda'].forEach(repintarCampo);
+  setValor('_auto', auto);
+  pintarUbicacion2();
+}
+
+function repintarCampo(id) {
+  const viejo = $('#form-ficha .campo[data-campo="' + id + '"]');
+  const campo = seccionesFormulario().flatMap((s) => s.campos).find((c) => c.id === id);
+  if (viejo && campo) viejo.replaceWith(dibujarCampo(campo));
+}
+
+/**
+ * Marcar el punto en el mapa (Leaflet, el mismo del mapa de la app). Toque o arrastre. El de la solicitud se ve en morado,
+ * solo como referencia. Sin señal y sin el mapa guardado no abre: se escribe la coordenada.
+ */
+async function elegirEnMapa(inicio, ref) {
+  if (!(await cargarLeaflet()) || !window.L) {
+    toast('Sin señal no se puede abrir el mapa: escriba la coordenada.', 'error');
+    return null;
+  }
+  return new Promise((listo) => {
+    const capa = document.createElement('div');
+    capa.className = 'mapa-elegir';
+    capa.innerHTML = '<div class="mapa-elegir-caja" role="dialog" aria-modal="true" aria-label="Marcar la ubicación en el mapa">' +
+      '<p class="mapa-elegir-ayuda"><b>Toque el mapa donde está el talud.</b> Puede tocar otra vez para moverlo. <span class="mapa-yo">●</span> usted.' +
+        (ref ? ' <span class="mapa-ref">●</span> punto de la solicitud (solo referencia).' : '') + '</p>' +
+      '<div class="mapa-elegir-mapa"></div>' +
+      '<div class="mapa-elegir-botones"><button type="button" class="btn-secundario cancelar">Cancelar</button>' +
+        '<button type="button" class="btn-principal usar"' + (inicio ? '' : ' disabled') + '>Usar este punto</button></div></div>';
+    document.body.appendChild(capa);
+    const mapa = L.map(capa.querySelector('.mapa-elegir-mapa'), { zoomControl: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { crossOrigin: true, maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(mapa);
+    const centro = inicio || ref;
+    mapa.setView(centro ? [centro.y, centro.x] : [4.8133, -75.6961], centro ? 17 : 12);
+    // Donde está el evaluador (punto azul); si aún no hay punto marcado, el mapa se centra ahí.
+    mapa.on('locationfound', (e) => {
+      L.circleMarker(e.latlng, { radius: 7, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(mapa).bindTooltip('Usted está aquí');
+      if (!inicio) mapa.setView(e.latlng, 18);
+    });
+    mapa.locate({ enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    if (ref) L.circleMarker([ref.y, ref.x], { radius: 7, color: '#6a1b9a', weight: 2, fillOpacity: 0.35 }).addTo(mapa);
+    let marca = null, punto = inicio;
+    const poner = (ll) => {
+      punto = { y: ll.lat, x: ll.lng };
+      if (!marca) marca = L.circleMarker(ll, { radius: 10, color: '#b71c1c', weight: 3, fillColor: '#ef5350', fillOpacity: 0.8 }).addTo(mapa);
+      else marca.setLatLng(ll);
+      capa.querySelector('.usar').disabled = false;
+    };
+    if (inicio) poner(L.latLng(inicio.y, inicio.x));
+    mapa.on('click', (e) => poner(e.latlng));
+    setTimeout(() => mapa.invalidateSize(), 80);
+    const cerrar = (v) => { mapa.remove(); capa.remove(); listo(v); };
+    capa.querySelector('.cancelar').addEventListener('click', () => cerrar(null));
+    capa.querySelector('.usar').addEventListener('click', () => cerrar({ y: punto.y.toFixed(7), x: punto.x.toFixed(7) }));
+  });
+}
+
+/** Al escoger qué se encontró: si en el mismo paso quedó otra pregunta (sin inestabilidad → qué problema), se va a ella; si no, al paso siguiente. */
+function reaccionarARuta2() {
+  const secs = seccionesFormulario();
+  const s2 = secs.find((s) => s.id === 's2');
+  const queda = s2 && s2.campos.find((c) => c.id !== FICHA2.campoRuta && c.requerido && campoVisible(APP.datos, c) &&
+    (APP.datos[c.id] == null || APP.datos[c.id] === ''));
+  if (queda) {
+    const el = $('#form-ficha .campo[data-campo="' + queda.id + '"]');
+    if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
+    return;
+  }
+  const i = secs.findIndex((s) => s.id === 's2');
+  const sig = secs.slice(i + 1).find((s) => !seccionOmitida(s));
+  if (!sig) return;
+  const b = $('#form-ficha .seccion[data-seccion="s2"]');
+  if (b) b.classList.add('cerrada');
+  abrirSeccion(sig.id);
+}
+
+/** Al llegar al cierre por primera vez, las acciones vienen marcadas según lo registrado; después mandan las del evaluador. */
+function alAbrirSeccion2(id) {
+  const D = APP.datos;
+  if (id !== 's8' || !esFicha2(D) || D.acciones !== undefined) return;
+  if (![FICHA2.rutas.movimiento, FICHA2.rutas.inestabilidad].includes(D[FICHA2.campoRuta])) return;
+  setValor('acciones', sugerirAcciones(D));
+  repintarCampo('acciones');
+}
+
+function pendientes2() {
+  const secs = seccionesFormulario();
+  return faltantesFicha2(APP.datos).map((f) => {
+    const sec = secs.find((s) => s.campos.some((c) => c.id === f.id)) || secs[0];
+    const c = sec.campos.find((x) => x.id === f.id) || {};
+    return { seccion: sec, id: f.id, detalle: f.detalle, etiqueta: f.etiqueta || (c.etiqueta + (f.fuera ? ' (valor fuera de rango)' : '')) };
+  });
+}
+
+function totalRequeridos2() {
+  const D = APP.datos;
+  let n = 0;
+  seccionesFormulario().forEach((sec) => sec.campos.forEach((c) => {
+    if (!campoVisible(D, c) || c.soloLectura || c.tipo === 'calculado') return;
+    if (c.requerido) n++;
+    Object.keys(c.detalles || {}).forEach((op) => { if (seleccionadas(c).includes(op) && c.detalles[op].requerido) n++; });
+  }));
+  const k = calcularCriticidad(D);
+  if (NIVELES.includes(k.sugerida) && D.prioridad && D.prioridad !== k.sugerida) n += 2;   // motivo y explicación
+  return n;
+}
+
+/** El recuadro de la prioridad sugerida: cómo sale, el cálculo y lo que hay que revisar. */
+function htmlResultadoPrio(k, D) {
+  const avisos = (k.advertencias || []).slice();
+  if (D._aviso === 'fuera-risaralda') avisos.unshift('La ubicación está fuera de Risaralda: verifique que la visita corresponda.');
+  if (D._aviso === 'fuera-municipio') avisos.unshift('La ubicación cae en ' + (D._donde || 'otro municipio') + ', fuera de ' + APP.perfil.municipio + ': verifique que la visita corresponda.');
+  if (!NIVELES.includes(k.sugerida)) return '<div class="resultado-prio"><p>Complete los pasos anteriores para ver la prioridad sugerida.</p></div>';
+  const F = k.factores;
+  return '<div class="resultado-prio"><div class="campo-etiqueta">Prioridad sugerida por el sistema</div>' +
+    '<span class="chip ' + k.sugerida + '">' + k.sugerida + '</span><p>' + esc(explicar(k, D)) + '</p>' +
+    (F.A1 ? '<details class="calc-detalle"><summary>Ver el cálculo</summary><table>' +
+      [['Magnitud', F.A1], ['Actividad', F.A2], ['Señales de reactivación', F.A3], ['Velocidad esperada', F.A4]].map(([n, f]) =>
+        '<tr><td>' + n + '</td><td>' + esc(f.porque) + '</td><td>' + f.pts + ' / 4</td></tr>').join('') +
+      '<tr><td><b>Amenaza</b></td><td>' + esc(k.amenaza) + '</td><td>' + k.puntos + ' / 16</td></tr>' +
+      '<tr><td><b>Exposición</b></td><td>' + esc(k.porqueExposicion) + '</td><td>' + k.exposicion + ' / 4</td></tr></table></details>' : '') +
+    (avisos.length ? '<div class="avisos"><b>Revise:</b><ul>' + avisos.map((a) => '<li>' + esc(a) + '</li>').join('') + '</ul></div>' : '') + '</div>';
+}
+
+/** Cada vez que cambia algo: qué preguntas se ven, el volumen, la prioridad sugerida y la final que la acompaña. */
+function progreso2() {
+  const D = APP.datos;
+  seccionesFormulario().forEach((sec) => sec.campos.forEach((c) => {
+    const el = $('#form-ficha .campo[data-campo="' + c.id + '"]');
+    if (el) el.hidden = !campoVisible(D, c);
+  }));
+  const k = calcularCriticidad(D);
+  const vol = $('#form-ficha .campo[data-campo="volumen_m3"] .calc-texto');
+  if (vol) vol.textContent = k.volumen ? '≈ ' + Math.round(k.volumen).toLocaleString('es-CO') + ' m³ (aproximado; forma ' + k.formaVolumen +
+    ' según el tipo de movimiento)' : 'Escriba largo, ancho y profundidad';
+  // La prioridad final acompaña a la sugerida mientras el evaluador no la cambie.
+  if (NIVELES.includes(k.sugerida) && k.sugerida !== D._sug) {
+    if (!D.prioridad || D.prioridad === D._sug) {
+      D.prioridad = k.sugerida;
+      $$('#form-ficha input[name="prioridad"]').forEach((x) => { x.checked = x.value === k.sugerida; });
+    }
+    D._sug = k.sugerida;
+  }
+  const caja = $('#form-ficha .resultado-prio-caja');
+  if (caja) {
+    const abierto = !!caja.querySelector('details[open]');
+    caja.innerHTML = htmlResultadoPrio(k, D);
+    if (abierto && caja.querySelector('details')) caja.querySelector('details').open = true;
+  }
+  // La justificación aparece o se va solo cuando cambia (no se repinta mientras se escribe en ella).
+  const pr = $('#form-ficha .campo[data-campo="prioridad"]');
+  const clave = NIVELES.includes(k.sugerida) && D.prioridad && D.prioridad !== k.sugerida ? k.sugerida + '>' + D.prioridad : '';
+  if (pr && pr._pintarDetalles && pr.dataset.just !== clave) { pr.dataset.just = clave; pr._pintarDetalles(); }
+}
+
 function setValor(id, valor) {
   APP.datos[id] = valor;
   actualizarProgreso();
@@ -4344,6 +4832,7 @@ function setValor(id, valor) {
 }
 
 function reaccionarAFiltro(id) {
+  if (esFicha2(APP.datos)) { reaccionarARuta2(); return; }
   const apagadas = FICHA_SCHEMA.secciones.filter(
     (s) => s.soloSi && s.soloSi.campo === id && seccionOmitida(s)
   );
@@ -4364,6 +4853,7 @@ function reaccionarAFiltro(id) {
 }
 
 function abrirSeccion(idSeccion) {
+  alAbrirSeccion2(idSeccion);
   const bloque = $('#form-ficha .seccion[data-seccion="' + idSeccion + '"]');
   if (!bloque) return;
   bloque.classList.remove('cerrada');
@@ -4425,7 +4915,22 @@ function guardarCopiaEnCelular(archivo, numero) {
   }
 }
 
-function comprimirImagen(archivo, anchoMax, calidad) {
+/**
+ * Acta de visita (CARDER): en gris y con el contraste estirado (lo más oscuro a negro, el papel a blanco). Se lee mejor que
+ * la foto en color y el JPEG pesa menos: ~100–200 KB por página a 1600 px, contra 2–4 MB de la foto del celular.
+ */
+function grisDeDocumento(g, w, h) {
+  const im = g.getImageData(0, 0, w, h), d = im.data, hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 4) { const v = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; d[i] = v; hist[v]++; }
+  const n = w * h; let a = 0, b = 255, s = 0;
+  for (; a < 255 && (s += hist[a]) < n * 0.01; a++);
+  for (s = 0; b > 0 && (s += hist[b]) < n * 0.05; b--);
+  const esc = b > a + 20 ? 255 / (b - a) : 1, base = b > a + 20 ? a : 0;
+  for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, (d[i] - base) * esc)); d[i] = d[i + 1] = d[i + 2] = v; }
+  g.putImageData(im, 0, 0);
+}
+
+function comprimirImagen(archivo, anchoMax, calidad, documento) {
   return new Promise((ok, fallo) => {
     const lector = new FileReader();
     lector.onerror = () => fallo(lector.error);
@@ -4441,7 +4946,9 @@ function comprimirImagen(archivo, anchoMax, calidad) {
         }
         const lienzo = document.createElement('canvas');
         lienzo.width = w; lienzo.height = h;
-        lienzo.getContext('2d').drawImage(img, 0, 0, w, h);
+        const g = lienzo.getContext('2d');
+        g.drawImage(img, 0, 0, w, h);
+        if (documento) grisDeDocumento(g, w, h);
         ok(lienzo.toDataURL('image/jpeg', calidad));
       };
       img.src = lector.result;
@@ -4458,13 +4965,13 @@ function comprimirImagen(archivo, anchoMax, calidad) {
  */
 function seccionOmitida(sec) {
   if (sec.noAplica && APP.datos[sec.noAplica.id]) return true;
-  if (sec.soloSi && APP.datos[sec.soloSi.campo] !== sec.soloSi.valor) return true;
+  if (sec.soloSi && !cumpleCondicion(APP.datos, sec.soloSi)) return true;
   return false;
 }
 
 /** Campos de los que depende alguna sección. Al cambiarlos se repinta todo. */
 function esCampoFiltro(id) {
-  return FICHA_SCHEMA.secciones.some((s) => s.soloSi && s.soloSi.campo === id);
+  return esquemaFicha().secciones.some((s) => s.soloSi && s.soloSi.campo === id);
 }
 
 /** Opciones marcadas de un campo, sea de una o de varias respuestas. */
@@ -4478,6 +4985,7 @@ function seleccionadas(campo) {
  * Incluye los campos que se abrieron al marcar "Otro".
  */
 function camposPendientes() {
+  if (esFicha2(APP.datos)) return pendientes2();
   const faltan = [];
   seccionesFormulario().forEach((sec) => {
     if (seccionOmitida(sec)) return;
@@ -4500,6 +5008,7 @@ function camposPendientes() {
 
 /** Cuántos campos exige la ficha en total, según cómo esté llena ahora. */
 function totalRequeridos() {
+  if (esFicha2(APP.datos)) return totalRequeridos2();
   let n = 0;
   seccionesFormulario().forEach((sec) => {
     if (seccionOmitida(sec)) return;
@@ -4528,6 +5037,7 @@ function estaLleno(campo) {
 }
 
 function actualizarProgreso() {
+  if (esFicha2(APP.datos)) progreso2();   // antes de contar: la prioridad final puede acompañar a la sugerida
   const total = totalRequeridos();
   const faltan = camposPendientes();
   const listos = total - faltan.length;
@@ -4539,7 +5049,7 @@ function actualizarProgreso() {
   faltan.forEach((f) => { porSeccion[f.seccion.id] = (porSeccion[f.seccion.id] || 0) + 1; });
 
   $$('#form-ficha .seccion[data-seccion]').forEach((bloque) => {
-    const sec = FICHA_SCHEMA.secciones.find((x) => x.id === bloque.dataset.seccion);
+    const sec = esquemaFicha().secciones.find((x) => x.id === bloque.dataset.seccion);
     if (!sec) return;
     const omitida = seccionOmitida(sec);
 
@@ -4555,7 +5065,7 @@ function actualizarProgreso() {
     // descartada: está a la espera. Decir "No aplica" antes de tiempo confunde.
     const sinDecidir = sec.soloSi && !APP.datos[sec.soloSi.campo];
 
-    chip.textContent = sinDecidir ? 'Según la pregunta 1'
+    chip.textContent = sinDecidir ? (esFicha2(APP.datos) ? 'Según el hallazgo' : 'Según la pregunta 1')
       : omitida ? 'No aplica'
       : n ? 'Faltan ' + n : 'Completa';
     chip.className = 'seccion-faltan ' + (sinDecidir ? 'espera'
@@ -4565,11 +5075,13 @@ function actualizarProgreso() {
   // El índice de arriba, con el mismo criterio que los rótulos de cada
   // sección: así los dos dicen siempre lo mismo.
   $$('#indice-secciones .ind-sec').forEach((b) => {
-    const sec = FICHA_SCHEMA.secciones.find((x) => x.id === b.dataset.ir);
+    const sec = esquemaFicha().secciones.find((x) => x.id === b.dataset.ir);
     if (!sec) return;
     const omitida = seccionOmitida(sec);
     const sinDecidir = sec.soloSi && !APP.datos[sec.soloSi.campo];
     const n = porSeccion[sec.id] || 0;
+    // 2.0: las dos secciones 4 (movimiento / señales) no se ven a la vez en el índice.
+    if (esFicha2(APP.datos)) b.hidden = sinDecidir ? sec.id === 's4i' : omitida;
     b.className = 'ind-sec ' + (sinDecidir ? 'espera'
       : omitida ? 'omitida' : n ? 'pendiente' : 'lista');
     b.title = sec.numero + '. ' + sec.titulo + ' — ' +
@@ -4625,7 +5137,7 @@ $('#btn-enviar-ficha').addEventListener('click', async () => {
     clave: 'sol-' + APP.solicitudActual.idSolicitud,
     idSolicitud: String(APP.solicitudActual.idSolicitud),
     noProgramada: !!APP.solicitudActual.noProgramada,
-    datos: APP.datos,
+    datos: esFicha2(APP.datos) ? prepararEnvio(APP.datos) : APP.datos,
     creado: new Date().toISOString(),
     idServidor: null,
     fotosSubidas: 0
@@ -4775,8 +5287,11 @@ async function abrirDetalle(idVisita) {
       '</div></div>';
   }
 
-  FICHA_SCHEMA.secciones.forEach((sec) => {
+  const esq2 = esFicha2(ficha);
+  (esq2 ? FICHA2 : FICHA_SCHEMA).secciones.forEach((sec) => {
+    if (esq2 && !cumpleCondicion(ficha, sec.soloSi)) return;
     const filas = sec.campos.map((campo) => {
+      if (esq2 && (!campoVisible(ficha, campo) || campo.id === 'valoracion')) return '';
       const v = ficha[campo.id];
       const texto = formatearValor(campo, v);
       if (!texto) return '';
@@ -4805,7 +5320,11 @@ async function abrirDetalle(idVisita) {
 function formatearValor(campo, v) {
   if (v == null || v === '') return '';
   switch (campo.tipo) {
-    case 'checkbox': return Array.isArray(v) && v.length ? esc(v.join(', ')) : '';
+    case 'checkbox':
+    case 'multiple': return Array.isArray(v) && v.length ? esc(v.join(', ')) : '';
+    case 'numero': return esc(v) + (campo.unidad && campo.unidad !== 'No.' ? ' ' + esc(campo.unidad) : '');
+    case 'prioridad': return '<b>' + esc(v) + '</b>';
+    case 'calculado': return esc(v) + (campo.id === 'volumen_m3' ? ' m³ (aproximado)' : '');
     case 'gps': return v.y ? esc(v.y + ', ' + v.x) + (v.z ? ' · ' + esc(v.z) + ' m' : '') +
       (v.precision ? ' <small>(±' + v.precision + ' m)</small>' : '') : '';
     case 'valoracion': return v.nivel ? '<b>' + esc(v.nivel) + '</b>' + (v.obs ? ' — ' + esc(v.obs) : '') : '';

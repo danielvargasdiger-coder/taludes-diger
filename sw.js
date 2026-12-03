@@ -11,7 +11,7 @@
  * service worker borra solo las cachés de SU prefijo.
  */
 const PREFIJO = 'taludes';        // en el gemelo de pruebas: 'pruebas'
-const VERSION = PREFIJO + '-v83';
+const VERSION = PREFIJO + '-v84';
 
 /**
  * Caché del mapa: Leaflet y los cuadritos del mapa ya vistos.
@@ -48,6 +48,8 @@ const ARCHIVOS = [
   './styles.css',
   './config.js',
   './ficha-schema.js',
+  './ficha2-schema.js',
+  './zonas.json',          // municipios, zonas y barrios o veredas de Risaralda (ficha 2.0): sin señal también
   './excel.js',
   './app.js',
   './manifest.json',
